@@ -1,0 +1,276 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ==========================================
+// SECTION 3.1 - INSCRIPTION & CONNEXION
+// ==========================================
+
+model User {
+  id            String         @id @default(cuid())
+  firstName     String         @map("first_name")
+  lastName      String         @map("last_name")
+  phone         String         @unique
+  password      String         @map("password_hash")
+  email         String?        @unique
+  role          Role           @default(CLIENT)
+  isActive      Boolean        @default(true) @map("is_active")
+  isVerified    Boolean        @default(false) @map("is_verified")
+  otpCode       String?        @map("otp_code")
+  otpExpiresAt  DateTime?      @map("otp_expires_at")
+  lastLogin     DateTime?      @map("last_login")
+  refreshToken  String?        @map("refresh_token")
+  createdAt     DateTime       @default(now()) @map("created_at")
+  updatedAt     DateTime       @updatedAt @map("updated_at")
+
+  wallet        Wallet?
+  tickets       Ticket[]
+  notifications Notification[]
+  auditLogs     AuditLog[]
+  agent         Agent?
+
+  @@map("users")
+}
+
+// ==========================================
+// SECTION 3.4 - PORTEFEUILLE NUMÉRIQUE
+// ==========================================
+
+model Wallet {
+  id        String   @id @default(cuid())
+  userId    String   @unique @map("user_id")
+  balance   Float    @default(0)
+  createdAt DateTime @default(now()) @map("created_at")
+  updatedAt DateTime @updatedAt @map("updated_at")
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  transactions Transaction[]
+
+  @@map("wallets")
+}
+
+model Transaction {
+  id           String               @id @default(cuid())
+  walletId     String               @map("wallet_id")
+  type         TransactionType
+  amount       Float
+  description  String?
+  reference    String?              @unique
+  status       TransactionStatus    @default(PENDING)
+  metadata     Json?
+  createdAt    DateTime             @default(now()) @map("created_at")
+  updatedAt    DateTime             @updatedAt @map("updated_at")
+
+  wallet       Wallet               @relation(fields: [walletId], references: [id], onDelete: Cascade)
+
+  @@index([walletId, createdAt])
+  @@map("transactions")
+}
+
+// ==========================================
+// SECTION 3.2 - RECHERCHE & SÉLECTION
+// ==========================================
+
+model Service {
+  id           String         @id @default(cuid())
+  name         String
+  description  String?
+  category     String
+  city         String
+  address      String?
+  entityName   String         @map("entity_name")
+  entityLogo   String?        @map("entity_logo")
+  schedule     Json?
+  ticketPrice  Float          @default(0) @map("ticket_price")
+  isActive     Boolean        @default(true) @map("is_active")
+  createdAt    DateTime       @default(now()) @map("created_at")
+  updatedAt    DateTime       @updatedAt @map("updated_at")
+
+  queues       Queue[]
+
+  @@map("services")
+}
+
+// ==========================================
+// SECTION 4.1 - FILE D'ATTENTE TEMPS RÉEL
+// ==========================================
+
+model Queue {
+  id              String         @id @default(cuid())
+  serviceId       String         @map("service_id")
+  name            String         @default("File principale")
+  capacity        Int            @default(50)
+  priority        Priority       @default(STANDARD)
+  isActive        Boolean        @default(true) @map("is_active")
+  estimatedWait   Int?           @map("estimated_wait")
+  currentPosition Int            @default(0) @map("current_position")
+  agentId         String?        @map("agent_id")
+  createdAt       DateTime       @default(now()) @map("created_at")
+  updatedAt       DateTime       @updatedAt @map("updated_at")
+
+  service         Service        @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  tickets         Ticket[]
+  agent           Agent?         @relation("AgentQueues", fields: [agentId], references: [id])
+
+  @@map("queues")
+}
+
+// ==========================================
+// SECTION 3.3 - RÉSERVATION & PAIEMENT
+// ==========================================
+
+model Ticket {
+  id                String         @id @default(cuid())
+  queueId           String         @map("queue_id")
+  userId            String         @map("user_id")
+  number            Int            @map("ticket_number")
+  position          Int            @default(0)
+  status            TicketStatus   @default(WAITING)
+  estimatedCallTime DateTime?      @map("estimated_call_time")
+  calledAt          DateTime?      @map("called_at")
+  servedAt          DateTime?      @map("served_at")
+  cancelledAt       DateTime?      @map("cancelled_at")
+  qrCode            String?        @unique @map("qr_code")
+  notifiedAt        DateTime?      @map("notified_at")
+  isPriority        Boolean        @default(false) @map("is_priority")
+  createdAt         DateTime       @default(now()) @map("created_at")
+  updatedAt         DateTime       @updatedAt @map("updated_at")
+
+  queue             Queue          @relation(fields: [queueId], references: [id], onDelete: Cascade)
+  user              User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([queueId, number])
+  @@index([userId, status])
+  @@map("tickets")
+}
+
+// ==========================================
+// SECTION 4.2 - NOTIFICATIONS
+// ==========================================
+
+model Notification {
+  id        String            @id @default(cuid())
+  userId    String            @map("user_id")
+  type      NotificationType
+  channel   NotificationChannel
+  title     String
+  body      String
+  data      Json?
+  status    NotificationStatus @default(PENDING)
+  sentAt    DateTime?         @map("sent_at")
+  error     String?
+  createdAt DateTime          @default(now()) @map("created_at")
+
+  user      User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, status])
+  @@map("notifications")
+}
+
+// ==========================================
+// SECTION 5.1 - TABLEAU DE BORD ADMIN
+// ==========================================
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String   @map("user_id")
+  action    String
+  entity    String
+  entityId  String?  @map("entity_id")
+  details   Json?
+  ipAddress String?  @map("ip_address")
+  createdAt DateTime @default(now()) @map("created_at")
+
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, createdAt])
+  @@map("audit_logs")
+}
+
+// ==========================================
+// SECTION 5.3 - GESTION DES AGENTS
+// ==========================================
+
+model Agent {
+  id             String   @id @default(cuid())
+  userId         String   @unique @map("user_id")
+  guichetNom     String   @map("guichet_nom")
+  guichetNumero  Int      @map("guichet_numero")
+  horaires       Json?
+  ticketsTraites Int      @default(0) @map("tickets_traites")
+  tempsMoyen     Float?   @map("temps_moyen")
+  tauxAbsence    Float?   @map("taux_absence")
+  isActive       Boolean  @default(true) @map("is_active")
+  createdAt      DateTime @default(now()) @map("created_at")
+  updatedAt      DateTime @updatedAt @map("updated_at")
+
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  queues         Queue[]  @relation("AgentQueues")
+
+  @@map("agents")
+}
+
+// ==========================================
+// ENUMS
+// ==========================================
+
+enum Role {
+  CLIENT
+  AGENT
+  ADMIN
+  SUPER_ADMIN
+}
+
+enum TransactionType {
+  DEPOSIT
+  PAYMENT
+  REFUND
+  WITHDRAWAL
+}
+
+enum TransactionStatus {
+  PENDING
+  SUCCESS
+  FAILED
+  REFUNDED
+}
+
+enum Priority {
+  STANDARD
+  URGENT
+  VIP
+}
+
+enum TicketStatus {
+  WAITING
+  CALLED
+  SERVED
+  CANCELLED
+  NO_SHOW
+}
+
+enum NotificationType {
+  TICKET_READY
+  CALL_ALERT
+  PAYMENT_CONFIRMATION
+  WAITING_UPDATE
+  SERVICE_CANCELED
+}
+
+enum NotificationChannel {
+  SMS
+  PUSH
+  EMAIL
+}
+
+enum NotificationStatus {
+  PENDING
+  SENT
+  DELIVERED
+  FAILED
+}
